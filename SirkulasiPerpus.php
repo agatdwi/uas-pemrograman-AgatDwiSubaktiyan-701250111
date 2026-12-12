@@ -9,34 +9,57 @@ class SirkulasiPerpus
     {
         $this->namaPerpus = $namaPerpus;
 
-        if(!isset($_SESSION['transaksi_perpus'])) {
-            $_SESSION['transaksi_perpus'] = [
+        if (!isset($_SESSION['transaksi_perpus']) || !is_array($_SESSION['transaksi_perpus'])) {
+            $_SESSION['transaksi_perpus'] = [];
+        }
+
+        if (!isset($_SESSION['transaksi_perpus_seed_v1'])) {
+            $dataContoh = [
                 [
                     'peminjam' => 'agat',
-                    'tipe_anggota' => 'mahasiswa',
+                    'tipe_anggota' => 'Mahasiswa',
                     'judul_buku' => 'apa aja',
                     'lama_pinjam' => 7,
-                    'batas_hari'  => 8,
-                    'hari_telat'  => 1,
+                    'batas_hari' => 7,
+                    'hari_telat' => 0,
                     'denda' => 0,
-                    'label_status' => 'Tepat waktu',
+                    'label_status' => 'Tepat Waktu',
                     'warna_status' => 'success',
                     'status_kembali' => false
-
                 ],
                 [
-                      'peminjam' => 'zeeetrt',
-                    'tipe_anggota' => 'dosen',
+                    'peminjam' => 'zeeetrt',
+                    'tipe_anggota' => 'Dosen',
                     'judul_buku' => 'apa aja',
                     'lama_pinjam' => 7,
-                    'batas_hari'  => 6,
-                    'hari_telat'  => 0,
+                    'batas_hari' => 14,
+                    'hari_telat' => 0,
                     'denda' => 0,
-                    'label_status' => 'Tepat waktu',
+                    'label_status' => 'Tepat Waktu',
                     'warna_status' => 'success',
                     'status_kembali' => false
                 ]
             ];
+
+            foreach ($dataContoh as $contoh) {
+                $sudahAda = false;
+                foreach ($_SESSION['transaksi_perpus'] as $transaksi) {
+                    if (
+                        isset($transaksi['peminjam'], $transaksi['judul_buku']) &&
+                        strcasecmp($transaksi['peminjam'], $contoh['peminjam']) === 0 &&
+                        strcasecmp($transaksi['judul_buku'], $contoh['judul_buku']) === 0
+                    ) {
+                        $sudahAda = true;
+                        break;
+                    }
+                }
+
+                if (!$sudahAda) {
+                    $_SESSION['transaksi_perpus'][] = $contoh;
+                }
+            }
+
+            $_SESSION['transaksi_perpus_seed_v1'] = true;
         }
         $this->daftarTransaksi = &$_SESSION['transaksi_perpus'];
     }
@@ -58,32 +81,40 @@ class SirkulasiPerpus
                         return ['status' => 'danger', 'pesan' => 'lama peminjaman harus 1 sampai 60 hari!'];
         }
          switch ($tipeAnggota) {
-            case 'Mahasiswa';
+             case 'Mahasiswa':
                  $batasHari = 7;
                  $tarifDenda = 1000;
                  break;
             case 'Dosen':
                  $batasHari = 14;
                  $tarifDenda = 500;
+                 break;
             case 'Umum':
                  $batasHari = 5;
                  $tarifDenda = 2000;
+                 break;
             default:
                  $batasHari = 3;
                  $tarifDenda = 2500;
+                 break;
                       
          }
-        $selisih = $lamaPinjam = $batasHari;
+        $selisih = $lamaPinjam - $batasHari;
 
-        if($selisih <= 0) {
+        if ($selisih <= 0) {
             $hariTelat = 0;
             $denda = 0;
-            $labelStatus = 0;
-            $warnaStatus = 0;
+            $labelStatus = 'Tepat Waktu';
+            $warnaStatus = 'success';
         } elseif ($selisih <= 5) {
             $hariTelat = $selisih;
             $denda = ($hariTelat * $tarifDenda) + 5000;
-            $labelStatus = 'terlambat Berat';
+            $labelStatus = 'Terlambat';
+            $warnaStatus = 'warning';
+        } else {
+            $hariTelat = $selisih;
+            $denda = ($hariTelat * $tarifDenda) + 5000;
+            $labelStatus = 'Terlambat Berat';
             $warnaStatus = 'danger';
         }
 
@@ -99,20 +130,20 @@ class SirkulasiPerpus
             'warna_status' => $warnaStatus,
             'status_kembali' => false
         ];
-            return ['status' => 'danger', 'pesan' => "Peminjaman atas nama $peminjam berhasil dicatat ($labelStatus)!"];
+            return ['status' => 'success', 'pesan' => "Peminjaman atas nama $peminjam berhasil dicatat ($labelStatus)!"];
     }
       public function getDaftarTransaksi($filter = 'semua')
       {
-        if ($filter === 'semua') {
+        if (strtolower($filter) === 'semua') {
             return $this->daftarTransaksi;
         }
         $hasil = [];
         foreach ($this->daftarTransaksi as $index => $item) {
-            if ($filter === 'aktif' && !$item['status_kembali']) {
+            if (strtolower($filter) === 'aktif' && !$item['status_kembali']) {
                 $hasil[$index] = $item;
-            } elseif ($filter === 'Terlambar' && $item['hari_telat'] > 0) {
+            } elseif (strtolower($filter) === 'terlambat' && $item['hari_telat'] > 0) {
                 $hasil[$index] = $item;
-            } elseif ($filter === 'Tepat waktu' && $item['hari_telat'] === 0) {
+            } elseif (strtolower($filter) === 'tepat waktu' && $item['hari_telat'] === 0) {
                 $hasil[$index] = $item;
             }
         }
@@ -121,19 +152,33 @@ class SirkulasiPerpus
       public function tandaiKembali($index)
       {
         if (!isset($this->daftarTransaksi[$index])) {
-            return ['status' => 'danger'. 'pesan' => 'data transaksi tidak ditemukan'];
+            return ['status' => 'danger', 'pesan' => 'Data transaksi tidak ditemukan.'];
         }
-        if ($this->daftarTransaksi[$index]) {
-          return ['status' => 'danger'. 'pesan' => 'transaksi ini sudah diselesaikan sebelumnya'];
-           }
+        if ($this->daftarTransaksi[$index]['status_kembali']) {
+           return ['status' => 'info', 'pesan' => 'Transaksi ini sudah diselesaikan sebelumnya.'];
+        }
 
            $this->daftarTransaksi[$index]['status_kembali'] = true;
            $nama = $this->daftarTransaksi[$index]['peminjam'];
-            return ['status' => 'danger'. 'pesan' => "buku milik $nama telah ditandai dikembalikan"];
+             return ['status' => 'success', 'pesan' => "Buku milik $nama telah ditandai dikembalikan."];
+    }
+
+      public function hapusTransaksi($index)
+      {
+        if (!isset($this->daftarTransaksi[$index])) {
+            return ['status' => 'danger', 'pesan' => 'Data transaksi tidak ditemukan.'];
+        }
+
+        $nama = $this->daftarTransaksi[$index]['peminjam'];
+        unset($this->daftarTransaksi[$index]);
+        $this->daftarTransaksi = array_values($this->daftarTransaksi);
+
+        return ['status' => 'success', 'pesan' => "Transaksi atas nama $nama berhasil dihapus."];
       }
+
       public function hitungRingkasan()
       {
-      $totalTransaksi =count($this->daftarTransaksi);
+      $totalTransaksi = count($this->daftarTransaksi);
       $masihDipinjam = 0;
       $totalDenda = 0;
 
@@ -144,9 +189,9 @@ class SirkulasiPerpus
         $totalDenda += $item['denda'];
       }
       return [ 
-        'total_transaksi' = $totalTransaksi,
-        'masih_dipinjam' = $masihDipinjam,
-        'total_denda' = $totalDenda
+        'total_transaksi' => $totalTransaksi,
+        'masih_dipinjam' => $masihDipinjam,
+        'total_denda' => $totalDenda
       ];
 
     }
